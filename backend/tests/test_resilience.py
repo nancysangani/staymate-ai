@@ -6,6 +6,7 @@ from threading import Event
 from uuid import UUID
 
 import pytest
+from conftest import confirmation, quote_details
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select, text
 from sqlalchemy.exc import DataError, IntegrityError, InterfaceError
@@ -38,7 +39,7 @@ def make_quote():
 
 def confirm(quote_id):
     return client.post("/api/bookings/confirm", headers=HEADERS,
-                       json={"quote_id": quote_id, "guest_confirmed": True})
+                       json=confirmation(quote_id))
 
 
 def bookings(db):
@@ -197,7 +198,9 @@ def test_repeated_collisions_fail_and_roll_back(monkeypatch, db):
     confirm(first)
 
     with Session(get_engine()) as session, pytest.raises(IntegrityError):
-        booking_service.confirm_booking(session, second, True)
+        booking_service.confirm_booking(
+            session, second, True, **quote_details(second)
+        )
 
     assert bookings(db) == 1
     assert db.get(Quote, second).status == "pending"

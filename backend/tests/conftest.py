@@ -1,5 +1,5 @@
 import os
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 
 import pytest
@@ -106,3 +106,36 @@ def set_time(monkeypatch):
 
     set_now(FROZEN_NOW)
     return set_now
+
+
+def quote_details(quote_id: str) -> dict:
+    """The details a confirmation must repeat. Placeholders if unknown."""
+    if "\x00" not in quote_id:
+        with Session(get_engine()) as session:
+            quote = session.get(Quote, quote_id)
+            if quote:
+                return {
+                    "room_id": quote.room_type_id,
+                    "check_in": quote.check_in,
+                    "check_out": quote.check_out,
+                    "guests": quote.guests,
+                }
+
+    return {
+        "room_id": "ROOM001",
+        "check_in": date(2027, 3, 1),
+        "check_out": date(2027, 3, 3),
+        "guests": 2,
+    }
+
+
+def confirmation(quote_id: str, confirmed: bool = True) -> dict:
+    """A JSON body for POST /api/bookings/confirm."""
+    details = quote_details(quote_id)
+    return {
+        **details,
+        "check_in": details["check_in"].isoformat(),
+        "check_out": details["check_out"].isoformat(),
+        "quote_id": quote_id,
+        "guest_confirmed": confirmed,
+    }

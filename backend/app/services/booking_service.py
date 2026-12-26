@@ -1,7 +1,8 @@
 """Quote and booking lifecycle.
 
-Quote states: pending -> consumed | expired | price_changed. All but
-`pending` are final. A quote never holds a room.
+Quote states: pending -> consumed | expired | price_changed | discarded.
+A consumed quote stays consumed, and none of these can be booked again. A
+quote never holds a room.
 
 Confirmation is idempotent: repeating it for a consumed quote returns the
 booking already made, so a lost response can safely be retried.
@@ -18,6 +19,7 @@ from app.core.clock import utc_now
 from app.db.models import (
     BOOKING_CONFIRMED,
     QUOTE_CONSUMED,
+    QUOTE_DISCARDED,
     QUOTE_EXPIRED,
     QUOTE_PENDING,
     QUOTE_PRICE_CHANGED,
@@ -30,13 +32,17 @@ from app.services.booking_policy import validate_stay
 from app.services.hotel_service import get_available_rooms
 
 QUOTE_LIFETIME = timedelta(minutes=10)
-# How long a retry can fetch the booking again. It holds contact details.
+# How long a retry can fetch the booking again.
 REPLAY_WINDOW = timedelta(hours=24)
 ID_ATTEMPTS = 5
 # Booking references are read aloud, so they stay short.
 BOOKING_ID_LENGTH = 8
 QUOTE_ID_LENGTH = 16
 UNAVAILABLE_QUOTE = "Quote not found or already used. Please create a new quote."
+DETAILS_MISMATCH = (
+    "The booking details do not match this quote. Please create a new quote."
+)
+QUOTE_NOT_FOUND = "Quote not found."
 
 
 def _failure(message: str) -> dict:
@@ -92,10 +98,9 @@ def _stay_details(record: Quote | Booking, room_name: str) -> dict:
     nights = (record.check_out - record.check_in).days
     price = float(record.price_per_night)
 
+    # No guest name, phone or email: callers already have them, and whatever
+    # is returned here reaches the voice agent and its transcripts.
     return {
-        "guest_name": record.guest_name,
-        "phone": record.phone,
-        "email": record.email,
         "room_id": record.room_type_id,
         "room_name": room_name,
         "check_in": record.check_in,
@@ -179,7 +184,37 @@ def preview_booking(
     }
 
 
-def confirm_booking(session: Session, quote_id: str, guest_confirmed: bool):
+def discard_quote(session: Session, quote_id: str):
+    """Make an unbooked quote unusable. Safe to repeat. Never cancels."""
+    if not _is_storable(quote_id):
+        return _failure(QUOTE_NOT_FOUND)
+
+    with transaction(session):
+        # The same row lock as confirmation, so one of the two goes first.
+        quote = session.get(
+            Quote, quote_id, with_for_update=True, populate_existing=True
+        )
+
+        if quote is None:
+            return _failure(QUOTE_NOT_FOUND)
+
+        if quote.status != QUOTE_CONSUMED:
+            quote.status = QUOTE_DISCARDED
+
+        status = quote.status
+
+    return {"success": True, "quote_status": status}
+
+
+def confirm_booking(
+    session: Session,
+    quote_id: str,
+    guest_confirmed: bool,
+    room_id: str,
+    check_in: date,
+    check_out: date,
+    guests: int,
+):
     if not guest_confirmed:
         return _failure(
             "Guest confirmation is required before creating a reservation."
@@ -198,6 +233,13 @@ def confirm_booking(session: Session, quote_id: str, guest_confirmed: bool):
 
         if quote is None:
             return _failure(UNAVAILABLE_QUOTE)
+
+        # Before the replay, so that an old booking is never reported as the
+        # one the guest has just agreed to.
+        agreed = (room_id, check_in, check_out, guests)
+        quoted = (quote.room_type_id, quote.check_in, quote.check_out, quote.guests)
+        if agreed != quoted:
+            return _failure(DETAILS_MISMATCH)
 
         if quote.status == QUOTE_CONSUMED:
             return _replay_booking(session, quote)

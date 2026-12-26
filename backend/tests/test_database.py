@@ -12,7 +12,7 @@ from threading import Barrier
 import httpx
 import pytest
 from alembic import command
-from conftest import BACKEND, FROZEN_NOW, alembic_config
+from conftest import BACKEND, FROZEN_NOW, alembic_config, confirmation, quote_details
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError, OperationalError
@@ -50,7 +50,9 @@ def make_quote(check_in=CHECK_IN, check_out=CHECK_OUT, room_id="ROOM001"):
 
 def confirm(quote_id):
     with new_session() as session:
-        return booking_service.confirm_booking(session, quote_id, True)
+        return booking_service.confirm_booking(
+            session, quote_id, True, **quote_details(quote_id)
+        )
 
 
 def block(db, quantity, room_id="ROOM001"):
@@ -135,7 +137,7 @@ def confirm_over_http(quote_id, confirmed=True):
     return TestClient(app).post(
         "/api/bookings/confirm",
         headers=HEADERS,
-        json={"quote_id": quote_id, "guest_confirmed": confirmed},
+        json=confirmation(quote_id, confirmed),
     )
 
 
@@ -163,6 +165,8 @@ def test_retry_still_requires_guest_confirmation():
 def test_retry_after_response_lost_during_commit(monkeypatch, db):
     quote_id = make_quote()
 
+    details = quote_details(quote_id)
+
     with new_session() as session:
         real_commit = session.commit
 
@@ -173,7 +177,9 @@ def test_retry_after_response_lost_during_commit(monkeypatch, db):
         monkeypatch.setattr(session, "commit", commit_then_disconnect)
 
         with pytest.raises(OperationalError):
-            booking_service.confirm_booking(session, quote_id, True)
+            booking_service.confirm_booking(
+                session, quote_id, True, **details
+            )
 
     assert confirm(quote_id)["success"] is True
     assert count(db, Booking) == 1
@@ -249,6 +255,8 @@ def test_database_constraints_reject_bad_rows(db, changes):
 def test_failed_commit_rolls_back_everything(monkeypatch, db):
     quote_id = make_quote()
 
+    details = quote_details(quote_id)
+
     with new_session() as session:
         def fail():
             raise OperationalError("commit", {}, Exception("lost connection"))
@@ -256,7 +264,9 @@ def test_failed_commit_rolls_back_everything(monkeypatch, db):
         monkeypatch.setattr(session, "commit", fail)
 
         with pytest.raises(OperationalError):
-            booking_service.confirm_booking(session, quote_id, True)
+            booking_service.confirm_booking(
+                session, quote_id, True, **details
+            )
 
     assert count(db, Booking) == 0
     assert status_of(db, quote_id) == "pending"
@@ -351,7 +361,8 @@ def test_database_url_is_hidden_in_settings_output():
     [
         ("GET", "/api/bookings/STAY%00", None),
         ("POST", "/api/bookings/confirm",
-         {"quote_id": "Q\x00", "guest_confirmed": True}),
+         {"quote_id": "Q\x00", "guest_confirmed": True, "room_id": "ROOM001",
+          "check_in": "2027-03-01", "check_out": "2027-03-03", "guests": 2}),
         ("POST", "/api/bookings/preview",
          {**GUEST, "room_id": "R\x00", "guests": 1,
           "check_in": "2027-03-01", "check_out": "2027-03-02"}),
@@ -414,7 +425,7 @@ def test_quotes_and_bookings_survive_a_restart():
     with Server() as server:
         booking = httpx.post(
             f"{server.url}/api/bookings/confirm", headers=HEADERS,
-            json={"quote_id": quote["quote_id"], "guest_confirmed": True},
+            json=confirmation(quote["quote_id"]),
         ).json()
 
     with Server() as server:
@@ -435,7 +446,7 @@ def test_retry_after_a_restart_returns_the_booking():
     with Server() as server:
         quote = httpx.post(f"{server.url}/api/bookings/preview",
                            headers=HEADERS, json=payload).json()["quote"]
-        body = {"quote_id": quote["quote_id"], "guest_confirmed": True}
+        body = confirmation(quote["quote_id"])
         first = httpx.post(f"{server.url}/api/bookings/confirm",
                            headers=HEADERS, json=body)
 

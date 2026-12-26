@@ -6,10 +6,12 @@ from app.db.session import get_session
 from app.models.booking import (
     BookingRequest,
     BookingConfirmationRequest,
+    DiscardQuoteRequest,
 )
 from app.tools.booking_tools import (
     preview_booking_tool,
     confirm_booking_tool,
+    discard_quote_tool,
     booking_lookup_tool,
 )
 
@@ -50,12 +52,29 @@ def confirm_reservation(
         session,
         quote_id=request.quote_id,
         guest_confirmed=request.guest_confirmed,
+        room_id=request.room_id,
+        check_in=request.check_in,
+        check_out=request.check_out,
+        guests=request.guests,
     )
 
     if not result["success"]:
         raise HTTPException(status_code=400, detail=result["error"])
 
     return result["booking"]
+
+
+@router.post("/quotes/discard")
+def discard_reservation_quote(
+    request: DiscardQuoteRequest,
+    session: Session = Depends(get_session),
+):
+    result = discard_quote_tool(session, request.quote_id)
+
+    if not result["success"]:
+        raise HTTPException(status_code=404, detail=result["error"])
+
+    return result
 
 
 @router.get("/{booking_id}")

@@ -19,6 +19,7 @@ QUOTE_PENDING = "pending"
 QUOTE_CONSUMED = "consumed"
 QUOTE_EXPIRED = "expired"
 QUOTE_PRICE_CHANGED = "price_changed"
+QUOTE_DISCARDED = "discarded"
 
 BOOKING_CONFIRMED = "confirmed"
 
@@ -79,7 +80,8 @@ class Quote(StayColumns, Base):
     __table_args__ = (
         *stay_constraints(),
         CheckConstraint(
-            "status IN ('pending', 'consumed', 'expired', 'price_changed')",
+            "status IN ('pending', 'consumed', 'expired', 'price_changed', "
+            "'discarded')",
             name="status_valid",
         ),
     )

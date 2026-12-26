@@ -1,6 +1,7 @@
 from datetime import date, datetime, timedelta, timezone
 
 import pytest
+from conftest import confirmation, quote_details
 from fastapi.testclient import TestClient
 
 from app.core import clock
@@ -118,7 +119,7 @@ def test_confirmation_rechecks_dates(set_time, db):
     response = client.post(
         "/api/bookings/confirm",
         headers=HEADERS,
-        json={"quote_id": quote_id, "guest_confirmed": True},
+        json=confirmation(quote_id),
     )
 
     assert response.status_code == 400
@@ -132,6 +133,8 @@ def test_quote_expires_after_ten_minutes(set_time, db):
     ).json()["quote"]["quote_id"]
 
     set_time(datetime(2027, 1, 1, 6, 10, tzinfo=timezone.utc))
-    result = booking_service.confirm_booking(db, quote_id, True)
+    result = booking_service.confirm_booking(
+        db, quote_id, True, **quote_details(quote_id)
+    )
 
     assert "expired" in result["error"]

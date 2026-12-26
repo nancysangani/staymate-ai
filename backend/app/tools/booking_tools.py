@@ -6,6 +6,7 @@ from app.models.booking import BookingSummary
 from app.services.booking_service import (
     preview_booking,
     confirm_booking,
+    discard_quote,
     get_booking_by_id,
 )
 
@@ -39,13 +40,27 @@ def preview_booking_tool(
 
 
 def confirm_booking_tool(
-    session: Session, quote_id: str, guest_confirmed: bool
+    session: Session,
+    quote_id: str,
+    guest_confirmed: bool,
+    room_id: str,
+    check_in: date,
+    check_out: date,
+    guests: int,
 ):
     return confirm_booking(
         session,
         quote_id=quote_id,
         guest_confirmed=guest_confirmed,
+        room_id=room_id,
+        check_in=check_in,
+        check_out=check_out,
+        guests=guests,
     )
+
+
+def discard_quote_tool(session: Session, quote_id: str):
+    return discard_quote(session, quote_id)
 
 
 def booking_lookup_tool(session: Session, booking_id: str):
