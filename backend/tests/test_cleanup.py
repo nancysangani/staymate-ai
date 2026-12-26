@@ -5,7 +5,7 @@ from datetime import date, timedelta
 from pathlib import Path
 
 import pytest
-from conftest import BACKEND, FROZEN_NOW
+from conftest import BACKEND, FROZEN_NOW, quote_details
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -51,7 +51,7 @@ def booking(db, booking_id):
     return db.get(Booking, booking_id)
 
 
-@pytest.mark.parametrize("status", ["pending", "expired", "price_changed"])
+@pytest.mark.parametrize("status", ["pending", "expired", "price_changed", "discarded"])
 def test_unused_quotes_are_deleted_after_24_hours(db, status):
     add_quote(db, "OLD", status, timedelta(hours=24))
     add_quote(db, "NEW", status, timedelta(hours=24) - SECOND)
@@ -129,7 +129,9 @@ def test_anonymise_on_request_removes_booking_and_quote_details(db):
 
     assert booking(db, "STAY-ONE").guest_name == "Removed"
     assert quote_ids(db) == set()
-    result = booking_service.confirm_booking(db, "Q1", True)
+    result = booking_service.confirm_booking(
+        db, "Q1", True, **quote_details("Q1")
+    )
     assert result["success"] is False
     assert db.scalar(select(func.count()).select_from(Booking)) == 1
 

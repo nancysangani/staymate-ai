@@ -1,7 +1,7 @@
 import unicodedata
 from datetime import date
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, StrictBool, field_validator
 
 
 class BookingRequest(BaseModel):
@@ -75,4 +75,14 @@ class BookingResponse(BaseModel):
 
 class BookingConfirmationRequest(BaseModel):
     quote_id: str = Field(max_length=50)
-    guest_confirmed: bool
+    # Consent must be a real JSON boolean: "yes", "true" and 1 are refused.
+    guest_confirmed: StrictBool
+    # What the guest has just agreed to. Must match the quote.
+    room_id: str = Field(max_length=50)
+    check_in: date
+    check_out: date
+    guests: int = Field(ge=1, le=10)
+
+
+class DiscardQuoteRequest(BaseModel):
+    quote_id: str = Field(max_length=50)

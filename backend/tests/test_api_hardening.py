@@ -1,7 +1,9 @@
 import pytest
+from conftest import confirmation
 from fastapi.testclient import TestClient
 
 from app.core.config import Settings
+from app.db.models import Quote
 from app.main import app, create_app
 
 client = TestClient(app)
@@ -39,7 +41,7 @@ def test_every_route_except_public_ones_requires_a_token():
             assert client.request(method, url).status_code == 401, (method, path)
             checked += 1
 
-    assert checked == 8
+    assert checked == 9
 
 
 @pytest.mark.parametrize(
@@ -106,7 +108,7 @@ def test_preview_rejects_bad_guest_details(field, value):
 
 
 @pytest.mark.parametrize("name", ["  Nisha Rao  ", "Li", "राम"])
-def test_preview_accepts_and_trims_real_names(name):
+def test_preview_accepts_and_trims_real_names(name, db):
     response = client.post(
         "/api/bookings/preview",
         headers=HEADERS,
@@ -114,7 +116,8 @@ def test_preview_accepts_and_trims_real_names(name):
     )
 
     assert response.status_code == 200
-    assert response.json()["quote"]["guest_name"] == name.strip()
+    quote_id = response.json()["quote"]["quote_id"]
+    assert db.get(Quote, quote_id).guest_name == name.strip()
 
 
 # Booking lookup
@@ -126,7 +129,7 @@ def test_lookup_returns_no_personal_information():
     booking = client.post(
         "/api/bookings/confirm",
         headers=HEADERS,
-        json={"quote_id": quote["quote_id"], "guest_confirmed": True},
+        json=confirmation(quote["quote_id"]),
     ).json()
 
     response = client.get(

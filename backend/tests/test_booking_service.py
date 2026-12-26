@@ -1,5 +1,6 @@
 from datetime import date, timedelta
 
+from conftest import quote_details
 from app.core import clock
 from app.db.models import Quote, RoomBlock
 from app.services import booking_service
@@ -41,6 +42,7 @@ def test_confirmation_fails_when_room_becomes_unavailable(db):
             db,
             quote_id=quote_id,
             guest_confirmed=True,
+            **quote_details(quote_id),
         )
 
         assert result["success"] is False
@@ -74,6 +76,7 @@ def test_booking_is_not_created_without_guest_confirmation(db):
             db,
             quote_id=quote_id,
             guest_confirmed=False,
+            **quote_details(quote_id),
         )
 
         assert result["success"] is False
@@ -102,6 +105,7 @@ def test_booking_is_created_after_guest_confirmation(db):
             db,
             quote_id=quote_id,
             guest_confirmed=True,
+            **quote_details(quote_id),
         )
 
         assert result["success"] is True
@@ -142,6 +146,7 @@ def test_expired_quote_cannot_be_confirmed(db):
             db,
             quote_id=quote_id,
             guest_confirmed=True,
+            **quote_details(quote_id),
         )
 
         assert result["success"] is False

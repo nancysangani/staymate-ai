@@ -29,6 +29,7 @@ PROTECTED_ENDPOINTS = [
     ("POST", "/api/hotel/rooms/availability"),
     ("POST", "/api/bookings/preview"),
     ("POST", "/api/bookings/confirm"),
+    ("POST", "/api/bookings/quotes/discard"),
     ("GET", "/api/bookings/STAY-INVALID"),
 ]
 

@@ -1,4 +1,5 @@
 import pytest
+from conftest import confirmation
 from fastapi.testclient import TestClient
 
 from app.core import rate_limit
@@ -33,7 +34,7 @@ def get(headers=HEADERS, **extra):
 
 def confirm():
     return client.post("/api/bookings/confirm", headers=HEADERS,
-                       json={"quote_id": "QUOTE-NONE", "guest_confirmed": True})
+                       json=confirmation("QUOTE-NONE"))
 
 
 def assert_limited(response, retry_after="60"):

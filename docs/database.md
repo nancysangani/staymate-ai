@@ -15,7 +15,7 @@ Timestamps are `timestamptz` (UTC). Stay dates are plain dates, judged against t
 
 ## Quote states
 
-`pending` can become `consumed` (booked), `expired` (confirm attempted after 10 minutes) or `price_changed`. All three are final. Confirming a `consumed` quote again within 24 hours returns the same booking, so a retry is safe. An unused quote can stay `pending` after its expiry time; it still cannot be confirmed. A quote never holds a room.
+`pending` can become `consumed` (booked), `expired` (confirm attempted after 10 minutes), `price_changed` or `discarded` (withdrawn by the agent). `consumed` never changes; `expired` and `price_changed` can still be marked `discarded`. None of them can be booked again. Confirming a `consumed` quote again within 24 hours returns the same booking, so a retry is safe. An unused quote can stay `pending` after its expiry time; it still cannot be confirmed. A quote never holds a room.
 
 ## Concurrency
 
@@ -116,6 +116,8 @@ Run from `backend`:
 | Show version | `python -m alembic current` |
 | New migration (review it before applying) | `python -m alembic revision --autogenerate -m "..."` |
 | Undo the last one | `python -m alembic downgrade -1` |
+
+Stop the server before undoing `0003`. It turns `discarded` quotes into `expired`, so they stay unusable.
 
 **Downgrading deletes data.** Undoing `0002` removes all quotes, bookings, blocks and room types. Back up first:
 
