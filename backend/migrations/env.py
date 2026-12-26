@@ -6,6 +6,7 @@ from sqlalchemy import create_engine, pool
 
 from app.core.config import get_settings
 from app.db.models import Base
+from app.db.session import connection_settings
 
 
 def database_url() -> str:
@@ -21,7 +22,8 @@ def database_url() -> str:
     return setting.get_secret_value()
 
 
-engine = create_engine(database_url(), poolclass=pool.NullPool)
+url, tls_args = connection_settings(database_url(), get_settings())
+engine = create_engine(url, connect_args=tls_args, poolclass=pool.NullPool)
 
 with engine.connect() as connection:
     context.configure(connection=connection, target_metadata=Base.metadata)

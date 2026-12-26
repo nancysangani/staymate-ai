@@ -15,6 +15,7 @@ from app.core.config import Settings, get_settings
 from app.core.errors import register_exception_handlers
 from app.core.logging import configure_logging
 from app.core.middleware import RequestContextMiddleware
+from app.core.security import check_startup_security
 from app.db.session import check_database, verify_database
 
 load_dotenv()
@@ -26,6 +27,7 @@ logger = logging.getLogger("staymate.health")
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    check_startup_security(app.state.settings)
     verify_database()
     yield
 
@@ -43,6 +45,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         redoc_url="/redoc" if docs else None,
         openapi_url="/openapi.json" if docs else None,
     )
+
+    app.state.settings = settings
 
     register_exception_handlers(app)
 

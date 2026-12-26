@@ -16,6 +16,11 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(hide_input_in_errors=True)
 
     database_url: SecretStr | None = None
+    # Used when the URL has no `sslmode`. Unset: `require` for a remote
+    # database in production, otherwise the PostgreSQL default.
+    database_sslmode: (
+        Literal["disable", "require", "verify-ca", "verify-full"] | None
+    ) = None
 
     # Defaults to the locked-down mode if APP_ENV is not set.
     app_env: Literal["development", "production"] = "production"

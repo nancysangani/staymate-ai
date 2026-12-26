@@ -7,30 +7,65 @@ from functools import lru_cache
 from pathlib import Path
 
 from alembic.script import ScriptDirectory
-from sqlalchemy import Engine, create_engine, text
+from sqlalchemy import URL, Engine, create_engine, make_url, text
 from sqlalchemy.orm import Session
 
-from app.core.config import get_settings
+from app.core.config import Settings, get_settings
 
 logger = logging.getLogger("staymate.database")
 
 MIGRATIONS = Path(__file__).resolve().parents[2] / "migrations"
 
 
+LOCAL_DATABASE_HOSTS = {"localhost", "127.0.0.1", "::1"}
+
+
+def connection_settings(raw_url: str, settings: Settings) -> tuple[URL, dict]:
+    """The URL and TLS arguments used by the application and by Alembic."""
+    url = make_url(raw_url)
+
+    # Hosting providers give these forms. SQLAlchemy would pick psycopg 3 for
+    # `postgresql://`, which is not installed.
+    if url.drivername in ("postgres", "postgresql"):
+        url = url.set(drivername="postgresql+psycopg2")
+
+    if "sslmode" in url.query:  # an explicit choice in the URL wins
+        return url, {}
+
+    mode = settings.database_sslmode
+
+    if mode is None and settings.is_production:
+        host = url.host or url.query.get("host")
+        # No host, or a path, means a local Unix socket.
+        is_local = host is None or (
+            isinstance(host, str)
+            and (host in LOCAL_DATABASE_HOSTS or host.startswith("/"))
+        )
+        if not is_local:
+            mode = "require"
+
+    return url, {"sslmode": mode} if mode else {}
+
+
 @lru_cache
 def get_engine() -> Engine:
-    url = get_settings().database_url
-    if url is None:
+    settings = get_settings()
+    if settings.database_url is None:
         raise RuntimeError("DATABASE_URL is not set.")
 
+    url, tls_args = connection_settings(
+        settings.database_url.get_secret_value(), settings
+    )
+
     return create_engine(
-        url.get_secret_value(),
+        url,
         isolation_level="READ COMMITTED",
         pool_pre_ping=True,
         pool_timeout=10,
         # Keeps guest details out of SQLAlchemy error messages and logs.
         hide_parameters=True,
         connect_args={
+            **tls_args,
             "connect_timeout": 5,
             "client_encoding": "utf8",
             # Fail instead of waiting for ever on a lock or a slow query.
