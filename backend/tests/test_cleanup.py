@@ -51,7 +51,7 @@ def booking(db, booking_id):
     return db.get(Booking, booking_id)
 
 
-@pytest.mark.parametrize("status", ["pending", "expired", "price_changed"])
+@pytest.mark.parametrize("status", ["pending", "expired", "price_changed", "discarded"])
 def test_unused_quotes_are_deleted_after_24_hours(db, status):
     add_quote(db, "OLD", status, timedelta(hours=24))
     add_quote(db, "NEW", status, timedelta(hours=24) - SECOND)

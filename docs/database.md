@@ -117,6 +117,8 @@ Run from `backend`:
 | New migration (review it before applying) | `python -m alembic revision --autogenerate -m "..."` |
 | Undo the last one | `python -m alembic downgrade -1` |
 
+Stop the server before undoing `0003`. It turns `discarded` quotes into `expired`, so they stay unusable.
+
 **Downgrading deletes data.** Undoing `0002` removes all quotes, bookings, blocks and room types. Back up first:
 
 ```powershell

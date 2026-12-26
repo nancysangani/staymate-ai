@@ -132,3 +132,15 @@ def test_unknown_reference_uses_not_found():
 
     assert response.status_code == 404
     assert response.json()["error"]["code"] == "not_found"
+
+
+@pytest.mark.parametrize("value", ["yes", "true", "false", 1, 0, None])
+def test_consent_must_be_a_real_boolean(db, value):
+    quote_id = preview().json()["quote"]["quote_id"]
+
+    response = confirm(quote_id, confirmed=value)
+
+    assert response.status_code == 422
+    assert response.json()["detail"][0]["loc"] == ["body", "guest_confirmed"]
+    assert db.get(Quote, quote_id).status == "pending"
+    assert confirm(quote_id).status_code == 200

@@ -468,3 +468,31 @@ def test_migrations_match_models_and_reverse_cleanly():
     command.downgrade(config, "base")
     command.upgrade(config, "head")
     command.check(config)
+
+
+def test_downgrade_with_discarded_quotes_keeps_them_unusable(db):
+    discarded, booked, pending = make_quote(), make_quote(), make_quote()
+    with new_session() as session:
+        booking_service.discard_quote(session, discarded)
+    booking_id = confirm(booked)["booking"]["booking_id"]
+    config = alembic_config()
+    db.close()  # an open transaction would block the schema change
+    db_session.get_engine().dispose()
+
+    try:
+        command.downgrade(config, "0002")
+
+        assert status_of(db, discarded) == "expired"
+        assert status_of(db, booked) == "consumed"
+        assert status_of(db, pending) == "pending"
+        assert db.get(Booking, booking_id).quote_id == booked
+        with pytest.raises(IntegrityError):  # the old constraint is back
+            db.execute(update(Quote).where(Quote.id == pending)
+                       .values(status="discarded"))
+    finally:
+        db.close()
+        command.upgrade(config, "head")
+
+    command.check(config)
+    assert "Quote not found or already used" in confirm(discarded)["error"]
+    assert count(db, Booking) == 1

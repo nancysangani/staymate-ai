@@ -88,7 +88,7 @@ Error bodies look like this:
 | Body parameter | Type | Required | Value | Description for the model |
 |---|---|---|---|---|
 | `quote_id` | string | yes | **Dynamic variable** `staymate_quote_id` | (not set by the model) |
-| `guest_confirmed` | boolean | yes | Model | true only after the guest explicitly agreed to the final summary |
+| `guest_confirmed` | boolean | yes | Model | true only after the guest explicitly agreed to the final summary. Data type must be Boolean: `"true"`, `"yes"` and `1` get 422 |
 | `room_id` | string | yes | Model | Room id the guest just agreed to, such as ROOM001 |
 | `check_in` | string | yes | Model | Check-in date the guest just agreed to, YYYY-MM-DD |
 | `check_out` | string | yes | Model | Check-out date the guest just agreed to, YYYY-MM-DD |
