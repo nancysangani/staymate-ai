@@ -4,10 +4,40 @@ import secrets
 
 from fastapi import Header, HTTPException, Request
 
-from app.core.config import get_settings
+from app.core.config import Settings, get_settings
 from app.core.rate_limit import limiter
 
 logger = logging.getLogger("staymate.security")
+
+# `secrets.token_urlsafe(32)` gives 43 characters.
+MIN_PRODUCTION_TOKEN_LENGTH = 32
+TRUST_EVERY_PROXY = {"*", "0.0.0.0/0", "::/0"}
+
+
+def check_startup_security(settings: Settings) -> None:
+    """Refuse to start an unsafe production server. Never reports values."""
+    if not settings.is_production:
+        return
+
+    token = os.getenv("STAYMATE_WEBHOOK_TOKEN", "").strip()
+
+    if not token:
+        raise RuntimeError("STAYMATE_WEBHOOK_TOKEN must be set in production.")
+
+    # Invalid attempts are only slowed down, so the token must be unguessable.
+    if len(token) < MIN_PRODUCTION_TOKEN_LENGTH:
+        raise RuntimeError(
+            "STAYMATE_WEBHOOK_TOKEN is too short for production: use at least "
+            f"{MIN_PRODUCTION_TOKEN_LENGTH} random characters."
+        )
+
+    trusted = os.getenv("FORWARDED_ALLOW_IPS", "").split(",")
+
+    if any(entry.strip() in TRUST_EVERY_PROXY for entry in trusted):
+        raise RuntimeError(
+            "FORWARDED_ALLOW_IPS must not trust every address: callers could "
+            "choose the address they are counted under."
+        )
 
 
 def _too_many(wait: int) -> HTTPException:
@@ -37,16 +67,15 @@ async def verify_webhook_token(
     address = request.client.host if request.client else "unknown"
     failures = f"failures:{address}"
 
-    # Checked before the token, so a blocked address cannot keep guessing.
-    wait = limiter.wait(failures, settings.rate_limit_auth_failures)
-    if wait:
-        raise _too_many(wait)
-
     if not x_staymate_token or not secrets.compare_digest(
         # Bytes, because comparing non-ASCII strings raises TypeError.
         x_staymate_token.encode(), expected_token.encode()
     ):
-        limiter.hit(failures, settings.rate_limit_auth_failures)
+        # Only failing requests are limited. Several callers can share one
+        # proxy address, and one of them must not lock out the others.
+        wait = limiter.hit(failures, settings.rate_limit_auth_failures)
+        if wait:
+            raise _too_many(wait)
         raise HTTPException(
             status_code=401,
             detail="Invalid or missing API token.",

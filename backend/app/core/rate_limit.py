@@ -36,12 +36,6 @@ class SlidingWindow:
             return 0
         return max(1, math.ceil(events[0] + WINDOW_SECONDS - current))
 
-    def wait(self, key: str, limit: int) -> int:
-        """Check without counting."""
-        with self._lock:
-            current = now()
-            return self._wait(self._recent(key, current), limit, current)
-
     def hit(self, key: str, limit: int) -> int:
         """Count one event if it fits. Refused events are not counted."""
         with self._lock:

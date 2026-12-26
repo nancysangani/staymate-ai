@@ -43,14 +43,15 @@ def assert_limited(response, retry_after="60"):
     assert response.headers["retry-after"] == retry_after
 
 
-def test_address_is_blocked_after_ten_wrong_tokens(move_time):
+def test_wrong_tokens_are_limited_after_ten_attempts(move_time):
     assert [get(WRONG).status_code for _ in range(10)] == [401] * 10
 
     assert_limited(get(WRONG))
-    assert_limited(get(HEADERS))  # even the right token, so guessing stops
+    assert_limited(get({}))  # a missing token counts too
+    assert get(HEADERS).status_code == 200  # a shared proxy is not locked out
 
     move_time(60)
-    assert get().status_code == 200
+    assert get(WRONG).status_code == 401
 
 
 def test_forwarded_header_cannot_reset_the_count(move_time):
