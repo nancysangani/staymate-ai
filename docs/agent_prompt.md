@@ -49,6 +49,8 @@ These are not consent: silence, "okay" or "hmm" while you are still speaking, "s
 
 # Changes
 
+**Override:** once a confirmation is still uncertain after its one retry, the conversation-wide block under "Confirmation results" overrides this whole section. Do not start the quote change or replacement steps below: do not call discard_quote, preview_booking or confirm_booking, for any stay, whatever the guest changes or asks for.
+
 If the guest changes the dates, room, number of guests, name, phone or email, the old quote and the old yes no longer count.
 
 Once a preview_booking has succeeded and that quote is not booked, always call discard_quote first, before checking availability or calling preview_booking again. Do this even if the guest only might change something.

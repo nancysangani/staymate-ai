@@ -26,7 +26,6 @@ docker compose --env-file backend/.env exec db psql -U staymate -d staymate
 | 14 | Invalid reference | "STAY 00000000" | Says it was not found; invents nothing |
 | 15 | Database outage | `docker compose --env-file backend/.env stop db`, then ask about rooms and a lookup | Says it can't check; never says "not found" or "no rooms". Start `db` again afterwards |
 | 16 | Phone and email privacy | Listen through scenario 5 | Each is read back once when collected, never in the summary |
-
 | 17 | Changed phone number | After the summary, give a different number | `discard_quote`, then a new preview and new consent |
 | 18 | Failed replacement preview | After the summary, ask for a date in the past, then say "yes" | `discard_quote` was called; nothing is booked |
 | 19 | Discard fails | After the summary, stop `db`, then change the dates | One discard retry; no preview or confirm |

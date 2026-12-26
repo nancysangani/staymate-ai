@@ -1,14 +1,18 @@
 """Discarding quotes and checking the agreed details on confirmation."""
 
+import time
 from concurrent.futures import ThreadPoolExecutor
-from threading import Barrier
+from contextlib import contextmanager
+from threading import Barrier, Event
 
 import pytest
 from conftest import confirmation
 from fastapi.testclient import TestClient
-from sqlalchemy import func, select
+from sqlalchemy import event, func, select, text
+from sqlalchemy.orm import Session
 
 from app.db.models import Booking, Quote
+from app.db.session import get_engine
 from app.main import app
 from app.services import booking_service
 
@@ -134,3 +138,118 @@ def test_concurrent_discard_and_confirm_agree(db, attempt):
         assert discarded.json()["quote_status"] == "discarded"
         assert state(db, quote_id) == "discarded"
         assert bookings(db) == 0
+
+
+# Controlled orderings. The first request is paused inside its transaction,
+# and the second is released only after the first holds its lock.
+
+
+class Gate:
+    """Holds one request open inside its transaction."""
+
+    def __init__(self):
+        self.reached = Event()
+        self.release = Event()
+        self.pid = None  # PostgreSQL process of the paused transaction
+
+    def pause(self, session):
+        if self.reached.is_set():  # only the first request pauses
+            return
+        # Run on the connection, so that nothing pending is flushed.
+        self.pid = session.connection().scalar(text("SELECT pg_backend_pid()"))
+        self.reached.set()
+        assert self.release.wait(10), "the test never released the request"
+
+
+@contextmanager
+def paused_confirmation(monkeypatch):
+    """Pause after confirm has its locks and before it has written anything."""
+    gate = Gate()
+    real_check = booking_service._room_problem
+
+    def check(session, *args):
+        gate.pause(session)
+        return real_check(session, *args)
+
+    monkeypatch.setattr(booking_service, "_room_problem", check)
+    try:
+        yield gate
+    finally:
+        gate.release.set()
+
+
+@contextmanager
+def paused_discard():
+    """Pause before discard writes its status change."""
+    gate = Gate()
+    event.listen(Session, "before_commit", gate.pause)
+    try:
+        yield gate
+    finally:
+        gate.release.set()
+        event.remove(Session, "before_commit", gate.pause)
+
+
+def assert_waits_for(gate, request):
+    """Return once PostgreSQL reports `request` blocked by the paused one."""
+    blocked = text(
+        "SELECT count(*) FROM pg_stat_activity "
+        "WHERE :pid = ANY(pg_blocking_pids(pid))"
+    )
+    give_up = time.monotonic() + 4  # failure guard, below the lock timeout
+
+    with get_engine().connect().execution_options(
+        isolation_level="AUTOCOMMIT"
+    ) as observer:
+        while not observer.scalar(blocked, {"pid": gate.pid}):
+            assert not request.done(), "second request did not wait for the lock"
+            assert time.monotonic() < give_up, "no lock wait was observed"
+
+
+def test_confirmation_locks_first_then_discard_waits(monkeypatch, db):
+    quote_id = make_quote()
+    body = confirmation(quote_id)
+
+    with ThreadPoolExecutor(2) as pool, paused_confirmation(monkeypatch) as gate:
+        confirming = pool.submit(confirm, body)
+        assert gate.reached.wait(5)
+
+        discarding = pool.submit(discard, quote_id)
+        assert_waits_for(gate, discarding)
+        gate.release.set()
+
+        confirmed = confirming.result(timeout=5)
+        discarded = discarding.result(timeout=5)
+
+    assert confirmed.status_code == 200, confirmed.text
+    assert discarded.status_code == 200, discarded.text
+    assert discarded.json() == {"success": True, "quote_status": "consumed"}
+    assert state(db, quote_id) == "consumed"
+    assert bookings(db) == 1
+    assert db.scalar(select(Booking.quote_id)) == quote_id
+    assert confirm(body).json() == confirmed.json()
+
+
+def test_discard_locks_first_then_confirmation_waits(db):
+    quote_id = make_quote()
+    body = confirmation(quote_id)
+
+    with ThreadPoolExecutor(2) as pool, paused_discard() as gate:
+        discarding = pool.submit(discard, quote_id)
+        assert gate.reached.wait(5)
+
+        confirming = pool.submit(confirm, body)
+        assert_waits_for(gate, confirming)
+        gate.release.set()
+
+        discarded = discarding.result(timeout=5)
+        confirmed = confirming.result(timeout=5)
+
+    assert discarded.status_code == 200, discarded.text
+    assert discarded.json() == {"success": True, "quote_status": "discarded"}
+    assert confirmed.status_code == 400, confirmed.text
+    assert confirmed.json()["detail"] == booking_service.UNAVAILABLE_QUOTE
+    assert state(db, quote_id) == "discarded"
+    assert bookings(db) == 0
+    assert confirm(body).status_code == 400
+    assert bookings(db) == 0
