@@ -7,10 +7,14 @@ Derived from the backend code. Nothing here changes the ElevenLabs dashboard: ap
 | Setting | Value |
 |---|---|
 | Type | Webhook |
-| URL | Your public base URL (for example the ngrok address) plus the path |
+| URL | `https://staymate-ai-api.onrender.com` plus the path (for your own deployment, its base URL) |
 | Header | `x-staymate-token`, type **Secret**, holding `STAYMATE_WEBHOOK_TOKEN` |
 | Error handling mode | Passthrough, so the agent can read `error.code` |
 | Body content type | `application/json` (POST tools) |
+
+For local testing only, an ngrok tunnel can stand in for the base URL: `ngrok http 8000 --inspect=false`.
+
+On Render's free plan the first call after an idle period can exceed these timeouts while the service wakes.
 
 Passthrough shows the agent the API's error body. That body holds no secrets or submitted values.
 
@@ -24,7 +28,7 @@ Error bodies look like this:
 |---|---|---|
 | 400 | `bad_request` | Refused by a booking rule |
 | 401 | `unauthorized` | Token missing or wrong |
-| 404 | `not_found` | No such booking |
+| 404 | `not_found` | No such booking or quote |
 | 413 / 422 | `payload_too_large` / `validation_error` | Badly formed request |
 | 429 | `rate_limited` | Too many requests |
 | 500 / 503 | `internal_error` / `service_unavailable` | Server or database problem |
@@ -130,6 +134,10 @@ Do not make `guest_confirmed` a constant.
 ## Not an ElevenLabs tool
 
 `/api/agent/tools` and `/api/agent/execute` offer only three read-only tools. The seven above call the REST routes directly.
+
+## Browser demo
+
+The demo is the ElevenLabs talk-to page for this agent: https://elevenlabs.io/app/talk-to?agent_id=agent_3101mahhgybpfx98c669e2km1ph2. It needs microphone permission. The repository contains no widget or frontend, and no telephone number is connected.
 
 ## Manual dashboard steps
 

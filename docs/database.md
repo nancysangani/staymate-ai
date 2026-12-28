@@ -1,5 +1,19 @@
 # Database
 
+PostgreSQL, accessed through SQLAlchemy. The live demo uses Neon; local development uses Docker Compose.
+
+## Entities and relationships
+
+```mermaid
+erDiagram
+    room_types ||--o{ quotes : "quoted for"
+    room_types ||--o{ bookings : "booked as"
+    room_types ||--o{ room_blocks : "blocked by"
+    quotes |o--o| bookings : "becomes"
+```
+
+A booking links to at most one quote, and a quote produces at most one booking. The link becomes empty when an old quote is deleted. Alembic also keeps its revision in `alembic_version`.
+
 ## Design
 
 | Table | Holds | Key constraints |
@@ -7,11 +21,22 @@
 | `room_types` | Category, price, capacity, room count, amenities | unique name; price, capacity > 0 |
 | `quotes` | Stay, guest, quoted price, status, expiry | FK to `room_types`; valid status; check-out after check-in |
 | `bookings` | Stay, guest, price, status | FK to `room_types`; optional unique FK to `quotes` |
-| `room_blocks` | Rooms taken without a guest booking (simulated reservations) | FK to `room_types`; quantity > 0 |
+| `room_blocks` | Rooms taken out of inventory without a booking (demo data) | FK to `room_types`; quantity > 0 |
 
 Availability is `total_rooms` minus the busiest night's bookings and blocks. Nights and totals are calculated, not stored. A booking copies the stay details from its quote on purpose: it is the permanent record, and old quotes can then be deleted.
 
 Timestamps are `timestamptz` (UTC). Stay dates are plain dates, judged against the hotel's time zone.
+
+## Inventory
+
+Inventory is **simulated**: there is no connection to a hotel system. Each of the three room types has five rooms. A quote takes nothing from inventory; a confirmed booking does, for each night from check-in up to but not including check-out.
+
+Migration `0002` seeds the room types and two demo blocks in `room_blocks`. They are not reservations or bookings:
+
+| Room type | Rooms blocked | Dates |
+|---|---|---|
+| Deluxe (`ROOM001`) | 2 | 10 to 12 January 2027 |
+| Premium Sea View (`ROOM002`) | 1 | 15 to 18 January 2027 |
 
 ## Quote states
 
@@ -30,9 +55,9 @@ Other categories are not blocked. Waiting longer than 5 seconds for a lock retur
 
 **Rule for new code:** anything that adds a booking or room block, or changes inventory, must lock the room type row first. The database has no constraint that prevents overselling by itself.
 
-## Setup (Windows PowerShell)
+## Local setup (Windows PowerShell)
 
-Needs Docker Desktop. From the repository root:
+Needs Docker Desktop, plus the `backend\.env` file and virtual environment from the [README setup](../README.md#local-development). From the repository root:
 
 1. Generate a password: `python -c "import secrets; print(secrets.token_hex(16))"`
 2. Add to `backend\.env`, using that password in all three places:
@@ -77,7 +102,7 @@ python -m app.maintenance.cleanup
 python -m app.maintenance.cleanup --anonymise-booking STAY-XXXXXXXX
 ```
 
-The last command is for a guest who asks for removal. None of these can be undone.
+`--dry-run` changes nothing; the other two commands can't be undone. `--anonymise-booking` is for a guest who asks for removal. It clears that booking and deletes its linked quote only: other quotes or bookings with the same details stay until they are due.
 
 To run it daily at 3 am, from `backend`:
 
@@ -90,6 +115,8 @@ Register-ScheduledTask -TaskName "StayMate cleanup" -Action $action -Trigger $tr
 ```
 
 Docker must be running at the time.
+
+This schedules cleanup for a local database only. For the hosted database, see [deployment.md](deployment.md#data-cleanup).
 
 ## Logs and tunnels
 
@@ -108,7 +135,13 @@ Neither needs a token or reveals database details. An unreachable database can t
 
 ## Migrations
 
-Run from `backend`:
+| Revision | Change |
+|---|---|
+| `0001` | Creates the four tables |
+| `0002` | Seeds room types and demo blocks |
+| `0003` | Allows the `discarded` quote status |
+
+The application refuses to start unless the database is at the latest revision. Run from `backend`; these commands act on whatever `DATABASE_URL` points to:
 
 | Task | Command |
 |---|---|
@@ -132,6 +165,6 @@ Stop the database with `docker compose --env-file backend/.env down`. Data is ke
 
 ## Limitations
 
-- Cleanup runs only if it is scheduled.
+- Nothing runs cleanup automatically unless you schedule it.
 - Database backups keep removed details until the backups are deleted.
 - Renaming a room category changes the name shown on old bookings.
